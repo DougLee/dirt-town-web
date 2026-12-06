@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Dirt Town Web — Flower Hill 280m Earthmoving Sandbox</title>
+  <script type="module" crossorigin src="./assets/main-C2uq7aP1.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/main-BMQ0iaMl.css">
+</head>
+<body>
+  <div id="game-container" tabindex="0">
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Title Screen Overlay (doubles as zero-WebGL SEO Click-to-Play Poster when ?autoload=0) -->
+    <div id="title-overlay">
+      <div class="poster-bg" aria-hidden="true">
+        <svg viewBox="0 0 1280 720" preserveAspectRatio="xMidYMid slice">
+          <defs>
+            <linearGradient id="skyGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#5bb2ef" />
+              <stop offset="65%" stop-color="#9bd8fb" />
+              <stop offset="100%" stop-color="#d9f0ff" />
+            </linearGradient>
+          </defs>
+          <rect width="1280" height="720" fill="url(#skyGrad)" />
+          <circle cx="1040" cy="128" r="56" fill="#fff3b0" stroke="#15171a" stroke-width="5" />
+          <g fill="#f8fbff" stroke="#15171a" stroke-width="4">
+            <rect x="140" y="92" width="146" height="36" rx="18" />
+            <rect x="190" y="72" width="94" height="32" rx="16" />
+            <rect x="740" y="130" width="168" height="38" rx="19" />
+            <rect x="792" y="108" width="102" height="32" rx="16" />
+          </g>
+          <path d="M0 430 Q210 300 430 390 T900 355 T1280 395 L1280 720 L0 720 Z" fill="#7c8791" stroke="#15171a" stroke-width="5" />
+          <path d="M0 485 Q280 385 570 465 T1280 435 L1280 720 L0 720 Z" fill="#6ab03b" stroke="#15171a" stroke-width="5" />
+          <path d="M510 455 Q640 520 695 720 L835 720 Q745 530 610 448 Z" fill="#3b9be8" stroke="#15171a" stroke-width="5" />
+          <path d="M845 520 Q1060 470 1280 540 L1280 720 L780 720 Z" fill="#e9c46a" stroke="#15171a" stroke-width="5" />
+          <path d="M0 570 Q240 520 510 595 L615 720 L0 720 Z" fill="#b86b35" stroke="#15171a" stroke-width="5" />
+        </svg>
+      </div>
+
+      <div class="dt-ribbon">
+        <h1>DIRT TOWN</h1>
+      </div>
+      <div class="title-card">
+        <div class="title-top-row" style="justify-content:center;">
+          <span class="title-sub" id="t-sub">Flower Hill 280m · 7-Stage Earthmoving Sandbox</span>
+        </div>
+        <p class="title-desc" id="t-desc">
+          Shape a deformable 280m valley across 7 stages + endless contracts: fell pines, stabilize river mud, haul 40t of sand, find the hidden red pickup, push the boulder, drain Mire Swamp &amp; automate your pit!
+        </p>
+        <div class="title-keys" id="t-keys">
+          <div><span class="keycap">WASD</span> Drive / Mobile Joystick</div>
+          <div><span class="keycap">1-4</span> Gear Range (1=Max Torque)</div>
+          <div><span class="keycap">Q / E</span> Blade / Boom Height</div>
+          <div><span class="keycap">R / T</span> Scoop / Dump / Tip Bed</div>
+          <div><span class="keycap">C / M</span> Camera Modes / Full Map</div>
+          <div><span class="keycap">F / Tab</span> Enter Vehicle / Switch</div>
+        </div>
+        <div class="title-btn-row">
+          <button id="continue-btn" class="play-btn" style="display:none;">Continue Save</button>
+          <button id="play-btn" class="play-btn">Play Flower Hill</button>
+        </div>
+        <div id="loading-status" class="loading-status" style="display:none;">Initializing 3D Valley...</div>
+      </div>
+    </div>
+
+    <!-- Live In-Game HUD -->
+    <div id="hud" class="hidden">
+      <!-- Floating 3D-Projected Cash & Tonnage Popups Layer -->
+      <div id="floating-popups"></div>
+
+      <!-- Mobile Narrow Portrait Orientation Tip -->
+      <div id="rotate-tip" class="hud-interactive">
+        <span>Rotate your device to landscape for the best Dirt Town view</span>
+        <button id="rotate-tip-close" class="rotate-tip-btn" aria-label="Dismiss">✕</button>
+      </div>
+
+      <!-- Top-Center Step-by-Step Mission Banner -->
+      <div id="guide-banner" class="hud-interactive">
+        <div class="gb-top">
+          <span id="gb-stage">STAGE 1 · PIONEER ROAD</span>
+          <span class="gb-dist" id="gb-dist">45m →</span>
+        </div>
+        <div class="gb-text" id="gb-text">Lower Dozer blade [Q] &amp; push dirt east</div>
+        <button class="gb-switch-btn" id="gb-switch-btn" style="display:none;">Switch to DOZER</button>
+      </div>
+
+      <!-- Top-Left: Fleet Switcher + Clickable Radar Minimap + Utilities -->
+      <div id="top-left">
+        <div class="fleet-bar hud-interactive" id="fleet-bar">
+          <div class="mini-brand">DIRT TOWN</div>
+        </div>
+        <div class="util-row">
+          <div id="minimap-wrap" class="hud-interactive" title="Click or press [M] for Full Tactical Map">
+            <canvas id="minimap" width="124" height="124"></canvas>
+            <div class="minimap-badge">[M] MAP</div>
+            <div class="minimap-legend">
+              <span>BAY</span>
+              <span>RIVER</span>
+              <span>SAND</span>
+            </div>
+          </div>
+          <div class="util-grid hud-interactive">
+            <button class="util-btn" id="btn-camera" title="Cycle Camera [C]">Cam: Chase</button>
+            <button class="util-btn" id="btn-map" title="Tactical Map [M]">Map [M]</button>
+            <button class="util-btn" id="btn-help">? Guide</button>
+            <button class="util-btn" id="btn-save">Save</button>
+            <button class="util-btn" id="btn-weather">Sun</button>
+            <button class="util-btn" id="btn-touch">Joypad</button>
+            <button class="util-btn" id="btn-mute">Audio</button>
+            <button class="util-btn" id="btn-reset-veh">Unstuck</button>
+            <button class="util-btn" id="btn-fullscreen">Full</button>
+            <button class="util-btn" id="btn-reset-site">Reset</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Top-Right: 7-Stage Paper Campaign + Contracts & Machine Shop -->
+      <div id="job-card" class="hud-interactive">
+        <div class="jc-header">
+          <span class="jc-title" id="jc-title">CAMPAIGN · 7 STAGES</span>
+          <div class="jc-tabs">
+            <button class="jc-tab active" id="tab-jobs">Stages</button>
+            <button class="jc-tab" id="tab-shop">Shop</button>
+            <button class="jc-tab" id="tab-collapse" title="Minimize">–</button>
+          </div>
+        </div>
+        <div class="jc-body" id="jc-jobs-body"></div>
+        <div class="jc-body" id="jc-shop-body" style="display:none;"></div>
+        <div class="jc-footer">
+          <span id="jc-progress-label">0 / 7 stages</span>
+          <span class="jc-earned" id="jc-earned">$0.00</span>
+        </div>
+      </div>
+
+      <!-- Bottom-Left: Authentic Dirt Town Machine Status Card -->
+      <div id="machine-card" class="hud-interactive">
+        <div class="mc-header" id="mc-header">D O Z E R</div>
+        <div class="mc-body" id="mc-body"></div>
+      </div>
+
+      <!-- Mobile Virtual Joystick & Machine Touch Controls -->
+      <div id="touch-controls">
+        <div id="joystick-zone">
+          <div id="joystick-knob"></div>
+        </div>
+        <div id="touch-actions"></div>
+      </div>
+
+      <!-- Zero-Friction First-15s Interactive Micro-Coach Pill -->
+      <div id="coach-pill" class="hud-interactive">
+        <span class="coach-dot"></span>
+        <span id="coach-text">Step 1: Hold [Q] to lower Dozer blade</span>
+        <button id="coach-close" class="coach-close" aria-label="Dismiss tip">✕</button>
+      </div>
+
+      <!-- Context Prompt & Toasts -->
+      <div id="context-prompt"></div>
+      <div id="toast-stack"></div>
+    </div>
+
+    <!-- Tactical Full-Screen Map Modal ([M] or Minimap click) -->
+    <div id="fullmap-modal">
+      <div class="fullmap-card">
+        <div class="fullmap-head">
+          <div>
+            <h2>FLOWER HILL · 280m TACTICAL MAP</h2>
+            <p class="fullmap-sub">Click any unlocked vehicle badge on the map to switch into it immediately</p>
+          </div>
+          <button class="util-btn" id="fullmap-close">Close [M] ✕</button>
+        </div>
+        <div class="fullmap-body">
+          <canvas id="fullmap-canvas" width="560" height="560"></canvas>
+        </div>
+        <div class="fullmap-legend">
+          <span><i class="lg-dot" style="background:#ffffff"></i>Active Vehicle</span>
+          <span><i class="lg-dot" style="background:#f4be16"></i>Fleet Machine (Click to Switch)</span>
+          <span><i class="lg-dot" style="background:#ffef5c"></i>Active Waypoint</span>
+          <span><i class="lg-dot" style="background:#38bdf8"></i>Swamp / River</span>
+          <span><i class="lg-dot" style="background:#9ca3af"></i>Giant Boulder</span>
+          <span><i class="lg-dot" style="background:#facc15"></i>Stunt Ring</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- How-to-Play Modal -->
+    <div id="help-modal">
+      <div class="help-card">
+        <div class="help-head">
+          <h2 id="help-title">How to Play Dirt Town</h2>
+          <button class="util-btn" id="help-close">Close ✕</button>
+        </div>
+        <div class="help-list" id="help-content"></div>
+      </div>
+    </div>
+  </div>
+
+</body>
+</html>
