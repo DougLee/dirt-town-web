@@ -485,3 +485,156 @@ export function getContractProgress(contract, state) {
   const cur = Math.max(0, (state[contract.metric] || 0) - (contract.start || 0));
   return { current: cur, target: contract.target, done: cur >= contract.target };
 }
+
+// ==================== WORKSHOP MOD GARAGE (Dec 2026 Vehicle Mods Sandbox) ====================
+export const WORKSHOP_ATTACHMENTS = [
+  {
+    id: 'bucket',
+    name: 'Stock Tool',
+    short: 'Stock',
+    tomlTool: 'bucket',
+    desc: 'Factory blade, scoop bucket, or bumper.',
+  },
+  {
+    id: 'plow',
+    name: 'Snow V-Plow',
+    short: 'V-Plow',
+    tomlTool: 'plow',
+    desc: '4.4m angled V-plow — pushes dirt & fells pines on Dozer, Loader, Pickup & Hauler.',
+  },
+  {
+    id: 'forks',
+    name: 'Log & Pallet Forks',
+    short: 'Forks',
+    tomlTool: 'forks',
+    desc: 'Heavy twin steel tines — 1.6x boulder push power & instant pine clearing.',
+  },
+  {
+    id: 'jib',
+    name: 'Crane Jib Boom',
+    short: 'Crane Jib',
+    tomlTool: 'jib',
+    desc: 'Extended jib & winch hook — 1.5x scoop reach & faster material loading.',
+  },
+];
+
+export const WORKSHOP_PAINTS = [
+  { id: 'stock', name: 'Factory', hex: null, swatch: 'linear-gradient(135deg,#f4be16 50%,#d62d26 50%)' },
+  { id: 'cat', name: 'CAT Yellow', hex: '#f4be16', swatch: '#f4be16' },
+  { id: 'red', name: 'Signal Red', hex: '#d62d26', swatch: '#d62d26' },
+  { id: 'orange', name: 'Plow Orange', hex: '#ff6e1a', swatch: '#ff6e1a' },
+  { id: 'blue', name: 'Azurite Blue', hex: '#2563eb', swatch: '#2563eb' },
+  { id: 'green', name: 'Forest Green', hex: '#1f8a4c', swatch: '#1f8a4c' },
+  { id: 'carbon', name: 'Stealth Carbon', hex: '#2b313a', swatch: '#2b313a' },
+];
+
+export const WORKSHOP_PRESETS = [
+  {
+    id: 'snowplow-pickup',
+    name: 'Snowplow Pickup',
+    tag: 'V-Plow · Lifted 4x4',
+    vehicle: 'pickup',
+    attachment: 'plow',
+    paint: '#ff6e1a',
+    torque: 1.8,
+    wheelScale: 1.35,
+    capacityMult: 1.5,
+  },
+  {
+    id: 'mega-loader',
+    name: 'Mega Wheel Loader',
+    tag: 'Crane Jib · 2.6x Cap',
+    vehicle: 'loader',
+    attachment: 'jib',
+    paint: '#2563eb',
+    torque: 1.7,
+    wheelScale: 1.25,
+    capacityMult: 2.6,
+  },
+  {
+    id: 'forestry-dozer',
+    name: 'Forestry Fork Dozer',
+    tag: 'Log Forks · 1.6x Push',
+    vehicle: 'dozer',
+    attachment: 'forks',
+    paint: '#1f8a4c',
+    torque: 2.0,
+    wheelScale: 1.15,
+    capacityMult: 2.0,
+  },
+  {
+    id: 'monster-hauler',
+    name: 'Monster 6x6 Hauler',
+    tag: '54t Bed · 1.45x Tires',
+    vehicle: 'hauler',
+    attachment: 'bucket',
+    paint: '#d62d26',
+    torque: 2.2,
+    wheelScale: 1.45,
+    capacityMult: 3.0,
+  },
+];
+
+export const DEFAULT_MOD_CONFIG = {
+  paint: null,
+  attachment: 'bucket',
+  torque: 1.0,
+  wheelScale: 1.0,
+  capacityMult: 1.0,
+};
+
+export function normalizeModConfig(raw) {
+  const src = raw || {};
+  const validAttach = ['bucket', 'plow', 'forks', 'jib'].includes(src.attachment) ? src.attachment : 'bucket';
+  const validPaint = typeof src.paint === 'string' && /^#[0-9a-fA-F]{6}$/.test(src.paint) ? src.paint.toLowerCase() : null;
+  const torque = Math.max(1.0, Math.min(2.5, Math.round((Number(src.torque) || 1.0) * 20) / 20));
+  const wheelScale = Math.max(1.0, Math.min(1.6, Math.round((Number(src.wheelScale) || 1.0) * 20) / 20));
+  const capacityMult = Math.max(1.0, Math.min(3.0, Math.round((Number(src.capacityMult) || 1.0) * 10) / 10));
+  return { paint: validPaint, attachment: validAttach, torque, wheelScale, capacityMult };
+}
+
+// Compact URL-safe token: v=pickup~a=plow~p=ff6e1a~t=1.8~w=1.35~c=1.5
+export function encodeModShareToken(vehicleId, modCfg) {
+  const m = normalizeModConfig(modCfg);
+  const parts = [
+    `v=${encodeURIComponent(vehicleId || 'dozer')}`,
+    `a=${m.attachment}`,
+    m.paint ? `p=${m.paint.slice(1)}` : '',
+    m.torque !== 1 ? `t=${m.torque}` : '',
+    m.wheelScale !== 1 ? `w=${m.wheelScale}` : '',
+    m.capacityMult !== 1 ? `c=${m.capacityMult}` : '',
+  ].filter(Boolean);
+  return parts.join('~');
+}
+
+export function decodeModShareToken(token) {
+  if (!token || typeof token !== 'string') return null;
+  const out = { vehicle: null, paint: null, attachment: 'bucket', torque: 1.0, wheelScale: 1.0, capacityMult: 1.0 };
+  for (const part of token.split('~')) {
+    const [k, v] = part.split('=');
+    if (!k || !v) continue;
+    if (k === 'v' && ['dozer', 'loader', 'hauler', 'pickup', 'excavator', 'dirtbike'].includes(v)) out.vehicle = v;
+    else if (k === 'a') out.attachment = v;
+    else if (k === 'p' && /^[0-9a-fA-F]{6}$/.test(v)) out.paint = `#${v.toLowerCase()}`;
+    else if (k === 't') out.torque = Number(v);
+    else if (k === 'w') out.wheelScale = Number(v);
+    else if (k === 'c') out.capacityMult = Number(v);
+  }
+  return {
+    vehicle: out.vehicle || 'pickup',
+    config: normalizeModConfig(out),
+  };
+}
+
+export function buildModToml(vehicleId, vehicleLabel, modCfg) {
+  const m = normalizeModConfig(modCfg);
+  const slug = `${vehicleId || 'machine'}_${m.attachment}_custom`;
+  const paintHex = m.paint || (vehicleId === 'pickup' ? '#d62d26' : '#f4be16');
+  const reqBlock =
+    m.attachment !== 'bucket'
+      ? `\n[[requires]]\nid = "dirt_town.attachment_${m.attachment}"\n`
+      : '';
+  return `[mod]\nid = "${slug}"\nname = "Custom ${vehicleLabel || 'Machine'} (${m.attachment})"\nmax_size_mb = 256\n${reqBlock}
+[vehicle]\nbase = "${vehicleId || 'dozer'}"\nlivery_hex = "${paintHex}"\ntorque_mult = ${m.torque.toFixed(2)}\nwheel_scale = ${m.wheelScale.toFixed(2)}\ncapacity_mult = ${m.capacityMult.toFixed(1)}\n
+[bracket]\nstart_tool = "${m.attachment}"\nhooks = ["quick_coupler", "tow_ring"]`;
+}

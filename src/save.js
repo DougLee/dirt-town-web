@@ -75,6 +75,7 @@ export function saveGameState(terrain, fleet, activeVehicle, gameState) {
         loadMaterial: v.loadMaterial,
         rangeIndex: v.rangeIndex,
         compactorActive: Boolean(v.compactorActive),
+        modConfig: v.modConfig ? { ...v.modConfig } : undefined,
       })),
       gameState: {
         money: +gameState.money.toFixed(2),
@@ -185,6 +186,9 @@ export function loadGameState(terrain, fleet, gameState) {
       v.loadTonnes = sv.loadTonnes || 0;
       v.loadMaterial = sv.loadMaterial ?? v.loadMaterial;
       v.compactorActive = Boolean(sv.compactorActive);
+      if (sv.modConfig && typeof v.applyModConfig === 'function') {
+        v.applyModConfig(sv.modConfig);
+      }
       v.root.position.copy(v.pos);
       v.root.rotation.y = v.yaw;
       v.root.visible = v.unlocked && v.type !== 'onfoot';

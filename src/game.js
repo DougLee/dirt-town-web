@@ -5,6 +5,10 @@ import {
   CAMPAIGN_STAGES,
   SHOP_ITEMS,
   LANDMARKS,
+  WORKSHOP_PRESETS,
+  DEFAULT_MOD_CONFIG,
+  encodeModShareToken,
+  decodeModShareToken,
   generateRandomContract,
   getContractProgress,
 } from './constants.js';
@@ -546,7 +550,11 @@ export function bootGame({ autoload = true } = {}) {
     playing = true;
     document.body.classList.remove('poster-mode');
     audio.init();
-    if (loadSave) {
+    const urlParams = new URLSearchParams(window.location.search);
+    const isWorkshopMode = urlParams.get('mode') === 'workshop';
+    const initialModToken = urlParams.get('mod') || '';
+
+    if (loadSave && !isWorkshopMode) {
       const data = loadGameState(terrain, fleet, gameState);
       if (data) {
         for (const v of fleet) v.applyUpgrades(gameState.upgrades);
@@ -558,15 +566,131 @@ export function bootGame({ autoload = true } = {}) {
         ui.updateCoach(coachStep);
         ui.toast('Loaded saved site!');
       }
+    } else if (isWorkshopMode) {
+      unlockWorkshopFleet();
+      coachStep = -1;
+      ui.updateCoach(-1);
+      if (initialModToken) {
+        const decoded = decodeModShareToken(initialModToken);
+        if (decoded) {
+          selectVehicle(decoded.vehicle);
+          activeVehicle.applyModConfig(decoded.config);
+          ui.toast(`Loaded shared mod build: ${activeVehicle.label}!`, 'money');
+        }
+      } else {
+        applyWorkshopPreset('snowplow-pickup', true);
+        ui.toast('Workshop Mod Garage ready! Swap tools, paint & drive!');
+      }
+      camYawOffset = -0.68;
+      camDist = 11.8;
+      ui.toggleGarage(true);
+      ui.renderGarage(activeVehicle, fleet);
     } else {
       coachStep = 0;
       ui.updateCoach(coachStep);
       ui.toast('Welcome to Flower Hill 280m! Follow the golden beam for Stage 1!');
+      if (initialModToken) {
+        unlockWorkshopFleet();
+        const decoded = decodeModShareToken(initialModToken);
+        if (decoded) {
+          selectVehicle(decoded.vehicle);
+          activeVehicle.applyModConfig(decoded.config);
+        }
+      }
     }
     ui.hideTitle();
     container.focus();
-    emitIframeEvent('play-started', { continued: Boolean(loadSave), autoload });
+    emitIframeEvent('play-started', { continued: Boolean(loadSave), autoload, workshop: isWorkshopMode });
     emitStatsUpdate();
+  }
+
+  function unlockWorkshopFleet() {
+    for (const v of fleet) {
+      if (v.type === 'onfoot') continue;
+      v.unlocked = true;
+      v.discovered = true;
+      v.root.visible = true;
+      if (v.type === 'pickup') {
+        const distFromYard = Math.hypot(v.pos.x - LANDMARKS.yard.x, v.pos.z - LANDMARKS.yard.z);
+        if (distFromYard > 45) {
+          v.pos.set(LANDMARKS.yard.x + 8, terrain.getHeight(LANDMARKS.yard.x + 8, LANDMARKS.yard.z + 6), LANDMARKS.yard.z + 6);
+          v.yaw = Math.PI * 0.35;
+          v.root.position.copy(v.pos);
+          v.root.rotation.y = v.yaw;
+        }
+      }
+    }
+  }
+
+  function applyModConfigToActive(cfg, isSliding = false, presetId = '') {
+    if (!activeVehicle || activeVehicle.type === 'onfoot') return;
+    activeVehicle.applyModConfig(cfg);
+    if (!isSliding) {
+      audio.playHydraulic();
+      emitIframeEvent('mod-applied', {
+        vehicle: activeVehicle.id,
+        attachment: activeVehicle.modConfig.attachment,
+        paint: activeVehicle.modConfig.paint || 'stock',
+        torque: activeVehicle.modConfig.torque,
+        wheelScale: activeVehicle.modConfig.wheelScale,
+        capacityMult: activeVehicle.modConfig.capacityMult,
+        preset: presetId,
+      });
+      ui.renderGarage(activeVehicle, fleet);
+      saveGameState(terrain, fleet, activeVehicle, gameState);
+    }
+  }
+
+  function applyWorkshopPreset(presetId, silent = false) {
+    const preset = WORKSHOP_PRESETS.find((p) => p.id === presetId);
+    if (!preset) return;
+    unlockWorkshopFleet();
+    selectVehicle(preset.vehicle);
+    activeVehicle.applyModConfig({
+      paint: preset.paint,
+      attachment: preset.attachment,
+      torque: preset.torque,
+      wheelScale: preset.wheelScale,
+      capacityMult: preset.capacityMult,
+    });
+    camYawOffset = -0.68;
+    camDist = activeVehicle.type === 'hauler' ? 14.5 : 11.8;
+    if (!silent) {
+      audio.playCashChime();
+      particles.spawnCelebrationBurst(activeVehicle.pos.x, activeVehicle.pos.y + 1.2, activeVehicle.pos.z);
+      ui.toast(`Loaded Preset: ${preset.name}!`, 'money');
+      emitIframeEvent('mod-applied', {
+        vehicle: activeVehicle.id,
+        attachment: preset.attachment,
+        paint: preset.paint,
+        torque: preset.torque,
+        wheelScale: preset.wheelScale,
+        capacityMult: preset.capacityMult,
+        preset: preset.id,
+      });
+      saveGameState(terrain, fleet, activeVehicle, gameState);
+    }
+    ui.renderGarage(activeVehicle, fleet);
+  }
+
+  function copyCurrentModLink() {
+    if (!activeVehicle || activeVehicle.type === 'onfoot') return;
+    const token = encodeModShareToken(activeVehicle.id, activeVehicle.modConfig);
+    const isMainHost = /(^|\.)dirt-town\.com$/i.test(window.location.hostname || '');
+    const shareUrl = isMainHost
+      ? `https://dirt-town.com/vehicle-mods-workshop-update?mod=${token}`
+      : `${window.location.origin}${window.location.pathname}?mode=workshop&mod=${token}`;
+    const done = () => ui.toast('Mod build link copied! Share your custom rig!', 'money');
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(shareUrl).then(done).catch(() => ui.toast(`Link: ${shareUrl}`));
+    } else {
+      ui.toast(`Link: ${shareUrl}`);
+    }
+    emitIframeEvent('mod-shared', {
+      vehicle: activeVehicle.id,
+      attachment: activeVehicle.modConfig.attachment,
+      token,
+    });
   }
 
   // ==================== HUD INIT ====================
@@ -585,6 +709,44 @@ export function bootGame({ autoload = true } = {}) {
         ui.renderFullMap(terrain, fleet, activeVehicle, wp, gameState.stuntRings);
       }
       container.focus();
+    },
+    onToggleGarage() {
+      audio.init();
+      const open = ui.toggleGarage();
+      if (open) {
+        if (activeVehicle.type === 'onfoot') selectVehicle('dozer');
+        camYawOffset = -0.65;
+        ui.renderGarage(activeVehicle, fleet);
+      }
+      container.focus();
+    },
+    onGarageOpened() {
+      if (activeVehicle.type === 'onfoot') selectVehicle('dozer');
+      ui.renderGarage(activeVehicle, fleet);
+    },
+    onGarageSelectVehicle(id) {
+      audio.init();
+      unlockWorkshopFleet();
+      selectVehicle(id);
+      camYawOffset = -0.68;
+      camDist = activeVehicle.type === 'hauler' ? 14.5 : 11.8;
+      ui.renderGarage(activeVehicle, fleet);
+    },
+    onApplyModPreset(presetId) {
+      audio.init();
+      applyWorkshopPreset(presetId, false);
+    },
+    onUpdateModConfig(cfg, isSliding) {
+      audio.init();
+      applyModConfigToActive(cfg, Boolean(isSliding));
+    },
+    onResetVehicleMod() {
+      audio.init();
+      applyModConfigToActive({ ...DEFAULT_MOD_CONFIG }, false, 'reset');
+      ui.toast(`${activeVehicle.label} restored to factory stock`);
+    },
+    onCopyModLink() {
+      copyCurrentModLink();
     },
     onDismissCoach() {
       coachStep = -1;
@@ -753,6 +915,10 @@ export function bootGame({ autoload = true } = {}) {
     if (PREVENT_KEYS.has(e.code)) e.preventDefault();
     audio.init();
 
+    if (e.code === 'Escape' && ui.garageOpen) {
+      ui.toggleGarage(false);
+      return;
+    }
     if (e.code === 'Escape' && ui.fullMapOpen) {
       ui.toggleFullMap(false);
       return;
@@ -776,6 +942,15 @@ export function bootGame({ autoload = true } = {}) {
       case 'Digit3': activeVehicle.setRange(2); audio.playHydraulic(); break;
       case 'Digit4': activeVehicle.setRange(3); audio.playHydraulic(); break;
       case 'KeyC': cycleCameraMode(); break;
+      case 'KeyU': {
+        const open = ui.toggleGarage();
+        if (open) {
+          if (activeVehicle.type === 'onfoot') selectVehicle('dozer');
+          camYawOffset = -0.65;
+          ui.renderGarage(activeVehicle, fleet);
+        }
+        break;
+      }
       case 'KeyM': {
         const open = ui.toggleFullMap();
         if (open) {
@@ -975,6 +1150,8 @@ export function bootGame({ autoload = true } = {}) {
       activeVehicle: activeVehicle.id,
       cameraMode,
       fullMapOpen: ui.fullMapOpen,
+      garageOpen: ui.garageOpen,
+      modConfig: activeVehicle.modConfig,
       gridRes: terrain.res,
       grassTufts: terrain.grassTuftMesh?.count || 0,
       worldSize: terrain.size,
@@ -1166,6 +1343,9 @@ export function bootGame({ autoload = true } = {}) {
       ui.renderCampaignCard(gameState, fleet, stage?.id || null);
       ui.renderTouchActions(activeVehicle);
       ui.renderMinimap(terrain, fleet, activeVehicle, wp, gameState.stuntRings);
+      if (ui.garageOpen) {
+        ui.renderGarage(activeVehicle, fleet);
+      }
 
       if (ui.fullMapOpen) {
         fullMapFrame++;
@@ -1186,6 +1366,6 @@ export function bootGame({ autoload = true } = {}) {
   }
   animate();
 
-  _bootedInstance = { startPlay };
+  _bootedInstance = { startPlay, toggleGarage: (f) => ui.toggleGarage(f), applyWorkshopPreset };
   return _bootedInstance;
 }

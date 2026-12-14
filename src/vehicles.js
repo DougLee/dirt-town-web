@@ -6,6 +6,8 @@ import {
   WATER_LEVEL,
   riverCenterX,
   riverHalfWidth,
+  DEFAULT_MOD_CONFIG,
+  normalizeModConfig,
 } from './constants.js';
 import {
   toonMat,
@@ -199,6 +201,15 @@ export class Vehicle {
     this.baseMaxLoadTonnes = config.maxLoadTonnes || 0;
     this.speedMultiplier = 1.0;
 
+    // Workshop Mod Garage state (v1.3.0)
+    this.modConfig = { ...DEFAULT_MOD_CONFIG };
+    this.modTorqueMult = 1.0;
+    this.chassisLiftY = 0;
+    this._cachedUpgrades = {};
+    this.paintTargets = [];
+    this.stockToolMeshes = [];
+    this.modAttach = null;
+
     // Visual Three.js hierarchy
     this.root = new THREE.Group();
     this.tiltGroup = new THREE.Group();
@@ -217,6 +228,8 @@ export class Vehicle {
     this.turretGroup = null;
 
     this._buildMesh();
+    this._collectPaintTargets();
+    this._buildModAttachments();
     this.root.position.copy(this.pos);
     this.root.rotation.y = this.yaw;
     scene.add(this.root);
@@ -297,6 +310,7 @@ export class Vehicle {
     const cuttingEdge = createOutlinedBox(3.66, 0.24, 0.38, STEEL_DARK);
     cuttingEdge.position.set(0, -0.22, 0.62);
     this.bladeGroup.add(cuttingEdge);
+    this.stockToolMeshes.push(blade, cuttingEdge);
 
     // Dynamic pushed dirt wave mesh in front of blade
     const waveGeo = new THREE.DodecahedronGeometry(0.95, 1);
@@ -389,6 +403,7 @@ export class Vehicle {
     const bSideR = createOutlinedBox(0.16, 0.95, 1.15, STEEL_DARK);
     bSideR.position.set(1.38, 0.3, 0.5);
     this.bucketGroup.add(bSideR);
+    this.stockToolMeshes.push(bBack, bBottom, bSideL, bSideR);
 
     // Dynamic 3D material pile inside the bucket
     const loadGeo = new THREE.DodecahedronGeometry(0.72, 1);
@@ -754,26 +769,226 @@ export class Vehicle {
     };
   }
 
+  _collectPaintTargets() {
+    const paintable = new Set([CAT_YELLOW, CAT_YELLOW_DARK, PICKUP_RED]);
+    this.tiltGroup.traverse((child) => {
+      if (!child.isMesh || !child.material || !child.material.color) return;
+      if (child === this.loadMesh || child === this.bladeDirtWave) return;
+      const hex = child.material.color.getHex();
+      if (paintable.has(hex)) {
+        child.material = child.material.clone();
+        this.paintTargets.push({
+          mesh: child,
+          origHex: hex,
+          isAccent: hex === CAT_YELLOW_DARK,
+        });
+      }
+    });
+  }
+
+  _buildModAttachments() {
+    if (this.type === 'onfoot' || this.type === 'dirtbike') return;
+    let mountParent = this.tiltGroup;
+    let offset = [0, 0.72, 2.38];
+    let scale = 1.0;
+
+    if (this.type === 'dozer' && this.bladeGroup) {
+      mountParent = this.bladeGroup;
+      offset = [0, 0.08, 0.62];
+      scale = 1.05;
+    } else if (this.type === 'loader' && this.bucketGroup) {
+      mountParent = this.bucketGroup;
+      offset = [0, 0.04, 0.25];
+      scale = 1.0;
+    } else if (this.type === 'pickup') {
+      mountParent = this.tiltGroup;
+      offset = [0, 0.56, 2.42];
+      scale = 0.88;
+    } else if (this.type === 'hauler') {
+      mountParent = this.tiltGroup;
+      offset = [0, 0.92, 3.12];
+      scale = 1.05;
+    } else if (this.type === 'excavator' && this.bucketGroup) {
+      mountParent = this.bucketGroup;
+      offset = [0, -0.32, 0.05];
+      scale = 0.72;
+    }
+
+    const root = new THREE.Group();
+    root.position.set(offset[0], offset[1], offset[2]);
+    root.scale.setScalar(scale);
+
+    // 1. 4.4m Nordic Snow / Dirt V-Plow
+    const plow = new THREE.Group();
+    const plowBracket = createOutlinedBox(1.5, 0.55, 0.45, STEEL_DARK);
+    plowBracket.position.set(0, 0.24, -0.15);
+    plow.add(plowBracket);
+
+    const wingL = createOutlinedBox(2.25, 1.18, 0.28, BEACON_ORANGE);
+    wingL.position.set(-1.05, 0.34, 0.38);
+    wingL.rotation.y = 0.26;
+    wingL.rotation.x = 0.14;
+    plow.add(wingL);
+
+    const wingR = createOutlinedBox(2.25, 1.18, 0.28, BEACON_ORANGE);
+    wingR.position.set(1.05, 0.34, 0.38);
+    wingR.rotation.y = -0.26;
+    wingR.rotation.x = 0.14;
+    plow.add(wingR);
+
+    const nose = createOutlinedBox(0.36, 1.24, 0.36, STEEL_DARK);
+    nose.position.set(0, 0.34, 0.66);
+    plow.add(nose);
+
+    const lipL = createOutlinedBox(2.28, 0.22, 0.32, STEEL_DARK);
+    lipL.position.set(-1.05, -0.2, 0.44);
+    lipL.rotation.y = 0.26;
+    plow.add(lipL);
+
+    const lipR = createOutlinedBox(2.28, 0.22, 0.32, STEEL_DARK);
+    lipR.position.set(1.05, -0.2, 0.44);
+    lipR.rotation.y = -0.26;
+    plow.add(lipR);
+
+    for (const sx of [-2.05, 2.05]) {
+      const marker = createOutlinedCyl(0.05, 0.05, 0.85, 6, CAT_YELLOW);
+      marker.position.set(sx, 1.18, 0.12);
+      plow.add(marker);
+    }
+    plow.visible = false;
+    root.add(plow);
+
+    // 2. Heavy Twin Log & Pallet Forks
+    const forks = new THREE.Group();
+    const carriage = createOutlinedBox(2.5, 1.15, 0.22, STEEL_DARK);
+    carriage.position.set(0, 0.42, 0.05);
+    forks.add(carriage);
+    const guardBar = createOutlinedBox(2.55, 0.22, 0.26, CAT_YELLOW);
+    guardBar.position.set(0, 1.02, 0.08);
+    forks.add(guardBar);
+
+    for (const sx of [-0.72, 0.72]) {
+      const tine = createOutlinedBox(0.24, 0.16, 2.3, STEEL_MID);
+      tine.position.set(sx, -0.08, 1.22);
+      forks.add(tine);
+      const tip = createOutlinedBox(0.22, 0.1, 0.36, CAT_YELLOW);
+      tip.position.set(sx, -0.1, 2.42);
+      forks.add(tip);
+    }
+    const grapple = createOutlinedBox(1.85, 0.18, 0.22, BEACON_ORANGE);
+    grapple.position.set(0, 0.84, 0.75);
+    forks.add(grapple);
+    forks.visible = false;
+    root.add(forks);
+
+    // 3. Extended Crane Jib Boom & Winch Hook
+    const jib = new THREE.Group();
+    const jibBase = createOutlinedBox(1.65, 0.75, 0.32, STEEL_DARK);
+    jibBase.position.set(0, 0.35, 0.05);
+    jib.add(jibBase);
+
+    const jibArm = createOutlinedBox(0.36, 0.38, 2.95, CAT_YELLOW);
+    jibArm.position.set(0, 1.15, 1.32);
+    jibArm.rotation.x = -0.36;
+    jib.add(jibArm);
+
+    const jibCollar = createOutlinedBox(0.46, 0.46, 0.55, STEEL_DARK);
+    jibCollar.position.set(0, 0.85, 0.55);
+    jibCollar.rotation.x = -0.36;
+    jib.add(jibCollar);
+
+    const cable = createOutlinedCyl(0.035, 0.035, 1.25, 6, STEEL_DARK);
+    cable.position.set(0, 0.98, 2.65);
+    jib.add(cable);
+
+    const hookBlock = createOutlinedBox(0.38, 0.42, 0.26, BEACON_ORANGE);
+    hookBlock.position.set(0, 0.28, 2.65);
+    jib.add(hookBlock);
+
+    const hookTip = createOutlinedBox(0.14, 0.28, 0.26, STEEL_DARK);
+    hookTip.position.set(0, -0.02, 2.74);
+    jib.add(hookTip);
+    jib.visible = false;
+    root.add(jib);
+
+    mountParent.add(root);
+    this.modAttach = { root, plow, forks, jib };
+  }
+
+  _syncCapacity() {
+    const upgrades = this._cachedUpgrades || {};
+    let base = this.baseMaxLoadTonnes;
+    if (this.type === 'hauler') {
+      base = upgrades.mega_bed ? 30.0 : this.baseMaxLoadTonnes;
+    } else if (this.type === 'loader') {
+      base = upgrades.mega_bed ? 8.0 : this.baseMaxLoadTonnes;
+    } else if (this.type === 'excavator') {
+      base = upgrades.mega_bed ? 11.0 : this.baseMaxLoadTonnes;
+    } else if (this.type === 'pickup' || this.type === 'dozer') {
+      base = this.modConfig.attachment === 'jib' || this.modConfig.capacityMult > 1.05 ? 6.0 : 0;
+    }
+    this.maxLoadTonnes = Math.round(base * (this.modConfig.capacityMult || 1.0) * 10) / 10;
+    if (this.loadTonnes > this.maxLoadTonnes) this.loadTonnes = this.maxLoadTonnes;
+    this._syncLoadVisual();
+  }
+
+  applyModConfig(cfg) {
+    this.modConfig = normalizeModConfig(cfg);
+    this.modTorqueMult = this.modConfig.torque;
+
+    // 1. Dynamic Livery Paint
+    if (this.modConfig.paint) {
+      const baseColor = new THREE.Color(this.modConfig.paint);
+      const darkColor = baseColor.clone().multiplyScalar(0.8);
+      for (const t of this.paintTargets) {
+        t.mesh.material.color.copy(t.isAccent ? darkColor : baseColor);
+      }
+    } else {
+      for (const t of this.paintTargets) {
+        t.mesh.material.color.setHex(t.origHex);
+      }
+    }
+
+    // 2. Wheel Scaling & Suspension Lift
+    const ws = this.modConfig.wheelScale;
+    for (const w of this.wheels) {
+      w.scale.setScalar(ws);
+    }
+    for (const tr of this.tracks) {
+      tr.group.scale.set(1, 0.9 + ws * 0.1, 1);
+    }
+    this.chassisLiftY = (ws - 1.0) * (this.type === 'pickup' || this.type === 'dirtbike' ? 0.44 : 0.62);
+    this.tiltGroup.position.y = this.chassisLiftY;
+
+    // 3. Quick-Swap [bracket] Attachment Geometry
+    const att = this.modConfig.attachment;
+    if (this.modAttach) {
+      this.modAttach.plow.visible = att === 'plow';
+      this.modAttach.forks.visible = att === 'forks';
+      this.modAttach.jib.visible = att === 'jib';
+    }
+    const hideStock = att !== 'bucket' && (this.type === 'dozer' || this.type === 'loader');
+    for (const m of this.stockToolMeshes) {
+      m.visible = !hideStock;
+    }
+
+    // 4. Capacity Multiplier
+    this._syncCapacity();
+  }
+
   getMaxSpeed() {
-    return (this.ranges[this.rangeIndex] || 10) * this.speedMultiplier;
+    return (this.ranges[this.rangeIndex] || 10) * this.speedMultiplier * this.modTorqueMult;
   }
 
   applyUpgrades(upgrades) {
+    this._cachedUpgrades = upgrades || {};
     this.speedMultiplier = upgrades?.engine_upgrade ? 1.3 : 1.0;
     this.compactorOwned = Boolean(upgrades?.road_compactor);
     if (!this.compactorOwned) this.compactorActive = false;
     if (this.compactorRoller) {
       this.compactorRoller.group.visible = this.compactorOwned && this.compactorActive;
     }
-
-    if (this.type === 'hauler') {
-      this.maxLoadTonnes = upgrades?.mega_bed ? 30.0 : this.baseMaxLoadTonnes;
-    } else if (this.type === 'loader') {
-      this.maxLoadTonnes = upgrades?.mega_bed ? 8.0 : this.baseMaxLoadTonnes;
-    } else if (this.type === 'excavator') {
-      this.maxLoadTonnes = upgrades?.mega_bed ? 11.0 : this.baseMaxLoadTonnes;
-    }
-    this._syncLoadVisual();
+    this._syncCapacity();
   }
 
   toggleCompactor() {
@@ -816,6 +1031,9 @@ export class Vehicle {
     }
     if (this.type === 'hauler') {
       return new THREE.Vector3(this.pos.x - fwd.x * 3.5, this.pos.y, this.pos.z - fwd.z * 3.5);
+    }
+    if (this.type === 'pickup') {
+      return new THREE.Vector3(this.pos.x + fwd.x * 2.8, this.pos.y, this.pos.z + fwd.z * 2.8);
     }
     return this.pos.clone();
   }
@@ -928,7 +1146,7 @@ export class Vehicle {
     } else {
       const normal = terrain.getNormal(this.pos.x, this.pos.z);
       const slopeDot = normal.x * fwd.x + normal.z * fwd.z;
-      const torqueBoost = (1 + (3 - this.rangeIndex) * 0.38) * this.speedMultiplier * (boosting ? 1.45 : 1.0);
+      const torqueBoost = (1 + (3 - this.rangeIndex) * 0.38) * this.speedMultiplier * this.modTorqueMult * (boosting ? 1.45 : 1.0);
 
       if (Math.abs(throttle) > 0.01) {
         const target = throttle > 0 ? maxSpd * throttle : maxSpd * 0.58 * throttle;
@@ -1097,10 +1315,15 @@ export class Vehicle {
       const dist = Math.hypot(this.pos.x - tree.x, this.pos.z - tree.z);
       const hitDist = this.radius + tree.radius;
       if (dist < hitDist) {
-        if (this.type === 'dozer' || (this.type === 'loader' && Math.abs(this.speed) > 3.5)) {
+        const canFell =
+          this.type === 'dozer' ||
+          this.modConfig.attachment === 'plow' ||
+          this.modConfig.attachment === 'forks' ||
+          (this.type === 'loader' && Math.abs(this.speed) > 3.5);
+        if (canFell) {
           if (terrain.fellTree(tree, fwd.x, fwd.z)) {
             audio.playTreeCrack();
-            this.speed *= 0.72;
+            this.speed *= 0.78;
             callbacks.onTreeFelled?.(tree);
           }
         } else {
@@ -1113,11 +1336,15 @@ export class Vehicle {
       }
     }
 
-    // Giant Boulder push interaction
+    // Giant Boulder push interaction (Dozer or any rig with Log Forks / Snow V-Plow)
     if (terrain.boulder && this.type !== 'onfoot') {
       const b = terrain.boulder;
-      const attach = this.type === 'dozer' ? this.getAttachmentWorldPos() : this.pos;
-      const pushRadius = this.type === 'dozer' ? 2.15 : this.radius;
+      const hasHeavyFront =
+        this.type === 'dozer' ||
+        this.modConfig.attachment === 'forks' ||
+        this.modConfig.attachment === 'plow';
+      const attach = hasHeavyFront ? this.getAttachmentWorldPos() : this.pos;
+      const pushRadius = hasHeavyFront ? 2.35 : this.radius;
       const dx = b.pos.x - attach.x;
       const dz = b.pos.z - attach.z;
       const dist = Math.hypot(dx, dz);
@@ -1127,8 +1354,9 @@ export class Vehicle {
         const nz = dz / dist;
         const overlap = minDist - dist;
 
-        if (this.type === 'dozer') {
-          const power = this.rangeIndex <= 1 ? 1.55 : 0.95;
+        if (hasHeavyFront) {
+          const attMult = this.modConfig.attachment === 'forks' ? 1.6 : this.modConfig.attachment === 'plow' ? 1.35 : 1.0;
+          const power = (this.rangeIndex <= 1 ? 1.55 : 0.95) * attMult * Math.min(1.5, this.modTorqueMult);
           b.pos.x += nx * overlap * 0.88;
           b.pos.z += nz * overlap * 0.88;
           const pushSpd = Math.max(2.0, Math.abs(this.speed) * 1.15) * power;
@@ -1180,6 +1408,59 @@ export class Vehicle {
         earthmovingIntensity,
         this._updateExcavator(dt, input, isActive, terrain, particles, audio, allVehicles, callbacks)
       );
+    }
+
+    // Workshop Mod Attachment active physics for non-dozer rigs (Snow V-Plow & Pickup Crane Jib)!
+    if (this.type !== 'dozer' && this.modConfig.attachment === 'plow' && this.grounded && this.speed > 0.5) {
+      const reach = this.type === 'hauler' ? 3.55 : this.type === 'loader' ? 3.45 : 2.85;
+      const px = this.pos.x + fwd.x * reach;
+      const pz = this.pos.z + fwd.z * reach;
+      const groundAtPlow = terrain.getHeight(px, pz);
+      const targetY = groundAtPlow - 0.14;
+      const strength = Math.min(2.1, this.speed * 0.24 * Math.min(1.6, this.modTorqueMult));
+      const res = terrain.pushDirt(px, pz, fwd.x, fwd.z, 2.55, targetY, strength);
+      if (res.movedVolume > 0.008) {
+        callbacks?.onDirtMoved?.(res.movedVolume);
+        earthmovingIntensity = Math.max(earthmovingIntensity, Math.min(1, res.movedVolume * 1.7));
+        if (Math.random() < 0.72) {
+          const side = (Math.random() - 0.5) * 3.8;
+          particles.spawnClod(
+            px - fwd.z * side + fwd.x * 0.5,
+            groundAtPlow + 0.35,
+            pz + fwd.x * side + fwd.z * 0.5,
+            fwd.x * (this.speed * 0.55 + 1.5) + (Math.random() - 0.5) * 2.6,
+            1.7 + Math.random() * 1.6,
+            fwd.z * (this.speed * 0.55 + 1.5) + (Math.random() - 0.5) * 2.6,
+            res.material,
+            1.1
+          );
+        }
+      }
+    }
+
+    if ((this.type === 'pickup' || this.type === 'dozer') && this.modConfig.attachment === 'jib' && isActive && this.maxLoadTonnes > 0) {
+      const p = this.getAttachmentWorldPos();
+      if (input.actionPrimary && this.loadTonnes < this.maxLoadTonnes) {
+        const scooped = terrain.scoopDirt(p.x, p.z, 3.0, 1.15 * dt * 8);
+        if (scooped.volume > 0.002) {
+          const added = this.addCargo(scooped.volume * 4.5, scooped.material);
+          if (added > 0) callbacks.onMaterialLoaded?.(added, scooped.material, p);
+          earthmovingIntensity = Math.max(earthmovingIntensity, 0.75);
+          if (Math.random() < 0.6) {
+            particles.spawnClod(p.x, terrain.getHeight(p.x, p.z) + 0.6, p.z, (Math.random() - 0.5) * 2, 2.2, (Math.random() - 0.5) * 2, scooped.material);
+          }
+        }
+      } else if (input.actionSecondary && this.loadTonnes > 0.05) {
+        const dumpRate = Math.min(this.loadTonnes, 6.2 * dt);
+        this.loadTonnes -= dumpRate;
+        this._syncLoadVisual();
+        earthmovingIntensity = Math.max(earthmovingIntensity, 0.6);
+        if (Math.hypot(p.x - LANDMARKS.sandBay.x, p.z - LANDMARKS.sandBay.z) < LANDMARKS.sandBay.radius + 1.2) {
+          callbacks.onMaterialDelivered?.(dumpRate, this.loadMaterial, p);
+        } else {
+          terrain.dumpDirt(p.x, p.z, 2.6, dumpRate * 0.25, this.loadMaterial);
+        }
+      }
     }
 
     // Align 3D transform to terrain surface normal smoothly
@@ -1246,8 +1527,9 @@ export class Vehicle {
 
     // Active earthmoving when driving forward with blade lowered into terrain!
     if (this.speed > 0.35 && bladeWorldY < groundAtBlade + 0.08) {
-      const strength = Math.min(1.6, this.speed * 0.25);
-      const res = terrain.pushDirt(bx, bz, fwd.x, fwd.z, 2.0, bladeWorldY, strength);
+      const plowWidth = this.modConfig.attachment === 'plow' ? 2.65 : 2.0;
+      const strength = Math.min(2.2, this.speed * 0.25 * Math.min(1.5, this.modTorqueMult) * (this.modConfig.attachment === 'plow' ? 1.25 : 1.0));
+      const res = terrain.pushDirt(bx, bz, fwd.x, fwd.z, plowWidth, bladeWorldY, strength);
       if (res.movedVolume > 0.01) {
         callbacks?.onDirtMoved?.(res.movedVolume);
         intensity = Math.min(1, res.movedVolume * 1.8);
@@ -1295,9 +1577,10 @@ export class Vehicle {
         this.boomLift = Math.max(0, this.boomLift - 0.6 * dt);
         if (this.boomLift < 0.38 && this.loadTonnes < this.maxLoadTonnes) {
           const p = this.getAttachmentWorldPos();
-          const scooped = terrain.scoopDirt(p.x, p.z, 2.2, 0.95 * dt * 8);
+          const jibMult = this.modConfig.attachment === 'jib' ? 1.5 : 1.0;
+          const scooped = terrain.scoopDirt(p.x, p.z, 2.2 * jibMult, 0.95 * jibMult * dt * 8);
           if (scooped.volume > 0.002) {
-            const tonnes = scooped.volume * 3.8;
+            const tonnes = scooped.volume * 3.8 * jibMult;
             const added = this.addCargo(tonnes, scooped.material);
             if (added > 0) callbacks.onMaterialLoaded?.(added, scooped.material, p);
             intensity = 0.85;
@@ -1477,9 +1760,10 @@ export class Vehicle {
         targetCurl = 0.85 + Math.max(0, -cycle) * 0.45;
 
         const p = this.getAttachmentWorldPos();
-        const scooped = terrain.scoopDirt(p.x, p.z, 2.5, 1.35 * dt * 8);
+        const jibMult = this.modConfig.attachment === 'jib' ? 1.5 : 1.0;
+        const scooped = terrain.scoopDirt(p.x, p.z, 2.5 * jibMult, 1.35 * jibMult * dt * 8);
         if (scooped.volume > 0.002) {
-          const added = this.addCargo(scooped.volume * 4.8, scooped.material);
+          const added = this.addCargo(scooped.volume * 4.8 * jibMult, scooped.material);
           if (added > 0) callbacks.onMaterialLoaded?.(added, scooped.material, p);
           intensity = 0.9;
           if (Math.random() < 0.7) {

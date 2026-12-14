@@ -1299,3 +1299,234 @@ body.touch-active #touch-controls {
     grid-template-columns: 1fr;
   }
 }
+
+/* ==================== WORKSHOP MOD GARAGE PANEL (v1.3.0) ==================== */
+.util-btn.util-garage {
+  background: var(--cat-yellow);
+  color: var(--ink);
+  font-weight: 900;
+}
+.util-btn.util-garage:hover,
+.util-btn.util-garage.active-toggle {
+  background: #ffcf33;
+}
+
+#garage-modal {
+  position: absolute;
+  top: 52px;
+  right: 12px;
+  width: 344px;
+  max-width: calc(100% - 24px);
+  max-height: calc(100% - 68px);
+  display: none;
+  z-index: 48;
+  pointer-events: auto;
+}
+#garage-modal.open {
+  display: flex;
+  flex-direction: column;
+}
+.garage-card {
+  background: rgba(244, 242, 234, 0.97);
+  border: 3px solid var(--ink);
+  border-radius: 10px;
+  box-shadow: 6px 6px 0 rgba(21, 23, 26, 0.9);
+  display: flex;
+  flex-direction: column;
+  max-height: 100%;
+  overflow: hidden;
+}
+.garage-head {
+  background: var(--ink);
+  color: #f8fafc;
+  padding: 9px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.garage-head h2 {
+  font-size: 0.84rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: var(--cat-yellow);
+  margin: 0;
+}
+.garage-sub {
+  font-size: 0.66rem;
+  color: #cbd5e1;
+  margin: 2px 0 0;
+}
+.garage-body {
+  padding: 10px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  overflow-y: auto;
+}
+.g-section {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.g-label {
+  font-size: 0.64rem;
+  font-weight: 900;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: #475569;
+}
+.g-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.g-preset {
+  background: #fff9df;
+  border: 2px solid var(--ink);
+  border-radius: 7px;
+  padding: 6px 7px;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  box-shadow: 2px 2px 0 var(--ink);
+  transition: transform 0.1s ease, background 0.1s ease;
+}
+.g-preset:hover {
+  background: var(--cat-yellow);
+  transform: translate(-1px, -1px);
+}
+.g-preset-name {
+  font-size: 0.72rem;
+  font-weight: 900;
+  color: var(--ink);
+}
+.g-preset-tag {
+  font-size: 0.62rem;
+  font-weight: 700;
+  color: #475569;
+}
+.g-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.g-chip {
+  background: #e5e2d5;
+  color: var(--ink);
+  border: 2px solid var(--ink);
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+.g-chip.active {
+  background: var(--cat-yellow);
+  box-shadow: 2px 2px 0 var(--ink);
+}
+.g-note {
+  font-size: 0.67rem;
+  color: #475569;
+  line-height: 1.35;
+}
+.g-swatch-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.g-swatch {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2.5px solid var(--ink);
+  cursor: pointer;
+  padding: 0;
+}
+.g-swatch.active {
+  box-shadow: 0 0 0 2px #fff, 0 0 0 4.5px var(--ink);
+  transform: scale(1.08);
+}
+.g-sliders {
+  background: #eae7db;
+  border: 2px solid var(--ink);
+  border-radius: 7px;
+  padding: 8px 9px;
+  gap: 7px;
+}
+.g-slider-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 3px 8px;
+  align-items: center;
+  font-size: 0.69rem;
+  font-weight: 800;
+  color: var(--ink);
+}
+.g-slider-row strong {
+  font-variant-numeric: tabular-nums;
+  color: #15803d;
+}
+.g-slider-row input[type="range"] {
+  grid-column: 1 / -1;
+  width: 100%;
+  accent-color: #d97706;
+  cursor: pointer;
+}
+.g-toml-wrap {
+  border: 2px solid var(--ink);
+  border-radius: 7px;
+  background: #15171a;
+  color: #e2e8f0;
+  padding: 6px 8px;
+}
+.g-toml-wrap summary {
+  font-size: 0.68rem;
+  font-weight: 800;
+  color: var(--cat-yellow);
+  cursor: pointer;
+}
+.g-toml {
+  margin: 6px 0 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.64rem;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: #cbd5e1;
+}
+.g-actions {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 6px;
+}
+.g-btn {
+  background: #e5e2d5;
+  color: var(--ink);
+  border: 2px solid var(--ink);
+  border-radius: 6px;
+  padding: 7px 9px;
+  font-size: 0.7rem;
+  font-weight: 900;
+  cursor: pointer;
+}
+.g-btn.primary {
+  background: var(--cat-yellow);
+}
+.g-btn.dark {
+  background: var(--ink);
+  color: #fff;
+}
+@media (max-width: 780px) {
+  #garage-modal {
+    top: auto;
+    bottom: 8px;
+    left: 8px;
+    right: 8px;
+    width: auto;
+    max-width: none;
+    max-height: 60vh;
+  }
+}

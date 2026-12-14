@@ -8,6 +8,10 @@ import {
   SHOP_ITEMS,
   STUNT_RINGS,
   WATER_LEVEL,
+  WORKSHOP_ATTACHMENTS,
+  WORKSHOP_PAINTS,
+  WORKSHOP_PRESETS,
+  buildModToml,
   getContractProgress,
 } from './constants.js';
 
@@ -19,6 +23,8 @@ export class HudUI {
     this.touchEnabled = false;
     this.joyPointerId = null;
     this.fullMapOpen = false;
+    this.garageOpen = false;
+    this._lastGarageSig = '';
     this._fullMapVehicleHits = [];
 
     // 3D-projected floating popups
@@ -59,6 +65,7 @@ export class HudUI {
     this.minimapFrame = 0;
 
     this._bindStaticControls();
+    this._ensureGarageUI();
     this._bindVirtualJoystick();
     this._detectTouchAutoEnable();
     this._initHelpContent();
@@ -209,6 +216,219 @@ export class HudUI {
     this.elFullMapModal.classList.toggle('open', this.fullMapOpen);
     document.getElementById('btn-map')?.classList.toggle('active-toggle', this.fullMapOpen);
     return this.fullMapOpen;
+  }
+
+  _ensureGarageUI() {
+    const utilGrid = document.querySelector('.util-grid');
+    if (utilGrid && !document.getElementById('btn-garage')) {
+      const btn = document.createElement('button');
+      btn.className = 'util-btn util-garage';
+      btn.id = 'btn-garage';
+      btn.title = 'Workshop Mod Garage [U]';
+      btn.textContent = 'Mods [U]';
+      utilGrid.insertBefore(btn, utilGrid.firstChild);
+    }
+    const btnGarage = document.getElementById('btn-garage');
+    if (btnGarage && !btnGarage.dataset.bound) {
+      btnGarage.dataset.bound = '1';
+      btnGarage.addEventListener('click', () => this.handlers.onToggleGarage?.());
+    }
+
+    let modal = document.getElementById('garage-modal');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.id = 'garage-modal';
+      modal.className = 'hud-interactive';
+      modal.innerHTML = `
+        <div class="garage-card">
+          <div class="garage-head">
+            <div>
+              <h2>WORKSHOP MOD GARAGE</h2>
+              <p class="garage-sub">Swap [bracket] tools, paint &amp; tuning live in 3D</p>
+            </div>
+            <button class="util-btn" id="garage-close" type="button">Drive [U] ✕</button>
+          </div>
+          <div class="garage-body" id="garage-body"></div>
+        </div>
+      `;
+      const rootEl = document.getElementById('game-container') || document.body;
+      rootEl.appendChild(modal);
+    }
+    this.elGarageModal = modal;
+    this.elGarageBody = document.getElementById('garage-body');
+    const closeBtn = document.getElementById('garage-close');
+    if (closeBtn && !closeBtn.dataset.bound) {
+      closeBtn.dataset.bound = '1';
+      closeBtn.addEventListener('click', () => this.toggleGarage(false));
+    }
+  }
+
+  toggleGarage(force) {
+    this.garageOpen = typeof force === 'boolean' ? force : !this.garageOpen;
+    if (this.elGarageModal) {
+      this.elGarageModal.classList.toggle('open', this.garageOpen);
+    }
+    document.getElementById('btn-garage')?.classList.toggle('active-toggle', this.garageOpen);
+    if (this.garageOpen) {
+      this._lastGarageSig = '';
+      this.handlers.onGarageOpened?.();
+    }
+    return this.garageOpen;
+  }
+
+  renderGarage(activeVehicle, fleet) {
+    if (!this.garageOpen || !this.elGarageBody || !activeVehicle) return;
+    const mod = activeVehicle.modConfig || {
+      paint: null,
+      attachment: 'bucket',
+      torque: 1.0,
+      wheelScale: 1.0,
+      capacityMult: 1.0,
+    };
+    const sig = `${activeVehicle.id}|${mod.paint || 'stock'}|${mod.attachment}|${mod.torque}|${mod.wheelScale}|${mod.capacityMult}`;
+    if (this._lastGarageSig === sig) return;
+    this._lastGarageSig = sig;
+
+    const vehicles = fleet.filter((v) => v.type !== 'onfoot');
+    const supportsBracket = activeVehicle.type !== 'dirtbike' && activeVehicle.type !== 'onfoot';
+    const curAttachObj = WORKSHOP_ATTACHMENTS.find((a) => a.id === mod.attachment) || WORKSHOP_ATTACHMENTS[0];
+    const toml = buildModToml(activeVehicle.id, activeVehicle.label, mod);
+
+    const presetsHtml = WORKSHOP_PRESETS.map(
+      (p) => `
+        <button type="button" class="g-preset" data-preset="${p.id}">
+          <span class="g-preset-name">${p.name}</span>
+          <span class="g-preset-tag">${p.tag}</span>
+        </button>`
+    ).join('');
+
+    const vehHtml = vehicles
+      .map(
+        (v) => `
+          <button type="button" class="g-chip ${v === activeVehicle ? 'active' : ''}" data-g-veh="${v.id}">
+            ${v.label}
+          </button>`
+      )
+      .join('');
+
+    const attachHtml = supportsBracket
+      ? WORKSHOP_ATTACHMENTS.map(
+          (a) => `
+            <button type="button" class="g-chip ${mod.attachment === a.id ? 'active' : ''}" data-g-att="${a.id}">
+              ${a.short}
+            </button>`
+        ).join('')
+      : '<span class="g-note">Dirt Bike uses compact stunt chassis — pick Dozer, Loader, Pickup, Hauler, or Excavator to mount [bracket] attachments.</span>';
+
+    const paintHtml = WORKSHOP_PAINTS.map(
+      (p) => `
+        <button type="button" class="g-swatch ${(mod.paint || null) === p.hex ? 'active' : ''}" data-g-paint="${p.hex || ''}" title="${p.name}" style="background:${p.swatch};"></button>`
+    ).join('');
+
+    this.elGarageBody.innerHTML = `
+      <div class="g-section">
+        <div class="g-label">One-Click Workshop Presets</div>
+        <div class="g-preset-grid">${presetsHtml}</div>
+      </div>
+
+      <div class="g-section">
+        <div class="g-label">Active Machine (Drag 3D Canvas to Orbit)</div>
+        <div class="g-chip-row">${vehHtml}</div>
+      </div>
+
+      <div class="g-section">
+        <div class="g-label">Pin-On [bracket] Attachment</div>
+        <div class="g-chip-row">${attachHtml}</div>
+        ${supportsBracket ? `<div class="g-note">${curAttachObj.desc}</div>` : ''}
+      </div>
+
+      <div class="g-section">
+        <div class="g-label">Livery Paint</div>
+        <div class="g-swatch-row">${paintHtml}</div>
+      </div>
+
+      <div class="g-section g-sliders">
+        <label class="g-slider-row">
+          <span>Engine Torque &amp; Speed</span>
+          <strong id="g-val-torque">${mod.torque.toFixed(2)}x</strong>
+          <input type="range" id="g-sl-torque" min="1.0" max="2.5" step="0.05" value="${mod.torque}" />
+        </label>
+        <label class="g-slider-row">
+          <span>Wheels &amp; Suspension Lift</span>
+          <strong id="g-val-wheels">${mod.wheelScale.toFixed(2)}x</strong>
+          <input type="range" id="g-sl-wheels" min="1.0" max="1.6" step="0.05" value="${mod.wheelScale}" />
+        </label>
+        <label class="g-slider-row">
+          <span>Bucket / Bed Capacity</span>
+          <strong id="g-val-cap">${mod.capacityMult.toFixed(1)}x${activeVehicle.maxLoadTonnes > 0 ? ` (${activeVehicle.maxLoadTonnes}t)` : ''}</strong>
+          <input type="range" id="g-sl-cap" min="1.0" max="3.0" step="0.1" value="${mod.capacityMult}" />
+        </label>
+      </div>
+
+      <details class="g-toml-wrap">
+        <summary>Inspect Steam Workshop <code>mod.toml</code></summary>
+        <pre class="g-toml">${toml.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</pre>
+      </details>
+
+      <div class="g-actions">
+        <button type="button" class="g-btn primary" id="g-btn-share">Copy Build Link</button>
+        <button type="button" class="g-btn" id="g-btn-reset">Reset Stock</button>
+        <button type="button" class="g-btn dark" id="g-btn-drive">Drive &amp; Test</button>
+      </div>
+    `;
+
+    this.elGarageBody.querySelectorAll('[data-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => this.handlers.onApplyModPreset?.(btn.dataset.preset));
+    });
+    this.elGarageBody.querySelectorAll('[data-g-veh]').forEach((btn) => {
+      btn.addEventListener('click', () => this.handlers.onGarageSelectVehicle?.(btn.dataset.gVeh));
+    });
+    this.elGarageBody.querySelectorAll('[data-g-att]').forEach((btn) => {
+      btn.addEventListener('click', () =>
+        this.handlers.onUpdateModConfig?.({ ...activeVehicle.modConfig, attachment: btn.dataset.gAtt })
+      );
+    });
+    this.elGarageBody.querySelectorAll('[data-g-paint]').forEach((btn) => {
+      btn.addEventListener('click', () =>
+        this.handlers.onUpdateModConfig?.({ ...activeVehicle.modConfig, paint: btn.dataset.gPaint || null })
+      );
+    });
+
+    const slTorque = document.getElementById('g-sl-torque');
+    const slWheels = document.getElementById('g-sl-wheels');
+    const slCap = document.getElementById('g-sl-cap');
+    const bindSlider = (el, key) => {
+      if (!el) return;
+      el.addEventListener('input', () => {
+        this.handlers.onUpdateModConfig?.({ ...activeVehicle.modConfig, [key]: Number(el.value) }, true);
+        this.syncGarageLiveReadout(activeVehicle);
+      });
+      el.addEventListener('change', () => {
+        this.handlers.onUpdateModConfig?.({ ...activeVehicle.modConfig, [key]: Number(el.value) }, false);
+        this.syncGarageLiveReadout(activeVehicle);
+      });
+    };
+    bindSlider(slTorque, 'torque');
+    bindSlider(slWheels, 'wheelScale');
+    bindSlider(slCap, 'capacityMult');
+
+    document.getElementById('g-btn-share')?.addEventListener('click', () => this.handlers.onCopyModLink?.());
+    document.getElementById('g-btn-reset')?.addEventListener('click', () => this.handlers.onResetVehicleMod?.());
+    document.getElementById('g-btn-drive')?.addEventListener('click', () => this.toggleGarage(false));
+  }
+
+  syncGarageLiveReadout(activeVehicle) {
+    if (!activeVehicle || !this.elGarageBody) return;
+    const mod = activeVehicle.modConfig;
+    const vt = document.getElementById('g-val-torque');
+    const vw = document.getElementById('g-val-wheels');
+    const vc = document.getElementById('g-val-cap');
+    const pre = this.elGarageBody.querySelector('.g-toml');
+    if (vt) vt.textContent = `${mod.torque.toFixed(2)}x`;
+    if (vw) vw.textContent = `${mod.wheelScale.toFixed(2)}x`;
+    if (vc) vc.textContent = `${mod.capacityMult.toFixed(1)}x${activeVehicle.maxLoadTonnes > 0 ? ` (${activeVehicle.maxLoadTonnes}t)` : ''}`;
+    if (pre) pre.textContent = buildModToml(activeVehicle.id, activeVehicle.label, mod);
+    this._lastGarageSig = `${activeVehicle.id}|${mod.paint || 'stock'}|${mod.attachment}|${mod.torque}|${mod.wheelScale}|${mod.capacityMult}`;
   }
 
   updateCoach(step) {
@@ -533,6 +753,8 @@ export class HudUI {
     const maxSpd = v.getMaxSpeed().toFixed(1);
 
     let toolValue = v.toolName;
+    const modAtt = v.modConfig?.attachment;
+    const attTag = modAtt && modAtt !== 'bucket' ? ` [${modAtt.toUpperCase()}]` : '';
     if (v.type === 'dozer') {
       const mode = v.compactorActive
         ? 'COMPACTOR'
@@ -541,11 +763,13 @@ export class HudUI {
         : v.floatMode
         ? 'FLOAT'
         : `${v.bladeOffset >= 0 ? '+' : ''}${v.bladeOffset.toFixed(2)}m`;
-      toolValue = `blade (${mode})`;
+      toolValue = `${modAtt && modAtt !== 'bucket' ? modAtt : 'blade'} (${mode})`;
     } else if (v.type === 'loader' || v.type === 'excavator' || v.type === 'hauler') {
       const matInfo = MAT_INFO[v.loadMaterial];
       const matName = v.loadTonnes > 0.05 ? matInfo?.name : 'empty';
-      toolValue = `${v.loadTonnes.toFixed(1)}/${v.maxLoadTonnes}t ${matName}`;
+      toolValue = `${v.loadTonnes.toFixed(1)}/${v.maxLoadTonnes}t ${matName}${attTag}`;
+    } else if (attTag) {
+      toolValue = `${v.toolName}${attTag}`;
     }
 
     const rangeCaps = v.ranges.length > 1
