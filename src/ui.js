@@ -188,15 +188,18 @@ export class HudUI {
     const tabJobs = document.getElementById('tab-jobs');
     const tabShop = document.getElementById('tab-shop');
     const tabCollapse = document.getElementById('tab-collapse');
+    const jcFooter = document.querySelector('#job-card .jc-footer');
 
     tabJobs.addEventListener('click', () => {
       this.activeTab = 'jobs';
       this.collapsed = false;
+      tabCollapse.textContent = '–';
       this._syncCardTabs();
     });
     tabShop.addEventListener('click', () => {
       this.activeTab = 'shop';
       this.collapsed = false;
+      tabCollapse.textContent = '–';
       this._syncCardTabs();
     });
     tabCollapse.addEventListener('click', () => {
@@ -204,12 +207,24 @@ export class HudUI {
       tabCollapse.textContent = this.collapsed ? '+' : '–';
       this._syncCardTabs();
     });
+    if (jcFooter) {
+      jcFooter.addEventListener('click', () => {
+        if (!this.isMobileHud) return;
+        this.collapsed = !this.collapsed;
+        tabCollapse.textContent = this.collapsed ? '+' : '–';
+        this._syncCardTabs();
+      });
+    }
   }
 
   updateCameraButton(mode) {
     const btn = document.getElementById('btn-camera');
     if (!btn) return;
-    btn.textContent = mode === 'cab' ? 'Cam: Cab' : mode === 'overhead' ? 'Cam: Over' : 'Cam: Chase';
+    if (this.isMobileHud) {
+      btn.textContent = mode === 'cab' ? 'Cab' : mode === 'overhead' ? 'Over' : 'Cam';
+    } else {
+      btn.textContent = mode === 'cab' ? 'Cam: Cab' : mode === 'overhead' ? 'Cam: Over' : 'Cam: Chase';
+    }
     btn.classList.toggle('active-toggle', mode !== 'chase');
   }
 
@@ -513,6 +528,11 @@ export class HudUI {
   }
 
   _setupMobileHud() {
+    const urlParams = new URLSearchParams(window.location.search);
+    if (urlParams.get('immersive') === '1') {
+      document.body.classList.add('is-immersive');
+    }
+
     const utilGrid = document.querySelector('.util-grid');
     if (utilGrid && !document.getElementById('btn-more-tools')) {
       const moreBtn = document.createElement('button');
@@ -520,7 +540,7 @@ export class HudUI {
       moreBtn.id = 'btn-more-tools';
       moreBtn.type = 'button';
       moreBtn.title = 'More Tools';
-      moreBtn.textContent = '⚙ More';
+      moreBtn.textContent = '⚙';
       const btnMap = document.getElementById('btn-map');
       if (btnMap && btnMap.nextSibling) {
         utilGrid.insertBefore(moreBtn, btnMap.nextSibling);
@@ -531,14 +551,14 @@ export class HudUI {
         e.stopPropagation();
         const open = utilGrid.classList.toggle('more-open');
         moreBtn.classList.toggle('active-toggle', open);
-        moreBtn.textContent = open ? '✕ Close' : '⚙ More';
+        moreBtn.textContent = open ? '✕' : '⚙';
       });
       utilGrid.addEventListener('click', (e) => {
         const b = e.target.closest('button');
         if (b && b.id !== 'btn-more-tools' && utilGrid.classList.contains('more-open')) {
           utilGrid.classList.remove('more-open');
           moreBtn.classList.remove('active-toggle');
-          moreBtn.textContent = '⚙ More';
+          moreBtn.textContent = '⚙';
         }
       });
     }
@@ -548,6 +568,14 @@ export class HudUI {
       const compact = (isCoarse && window.innerWidth <= 1024) || window.innerWidth <= 820 || window.innerHeight <= 500;
       this.isMobileHud = compact;
       document.body.classList.toggle('mobile-hud', compact);
+      const btnGarage = document.getElementById('btn-garage');
+      const btnCam = document.getElementById('btn-camera');
+      if (btnGarage) btnGarage.textContent = compact ? 'Mods' : 'Mods [U]';
+      if (btnCam) {
+        const cur = (btnCam.textContent || '').toLowerCase();
+        if (compact) btnCam.textContent = cur.includes('cab') ? 'Cab' : cur.includes('over') ? 'Over' : 'Cam';
+        else btnCam.textContent = cur.includes('cab') ? 'Cam: Cab' : cur.includes('over') ? 'Cam: Over' : 'Cam: Chase';
+      }
       if (isInit && compact) {
         this.collapsed = true;
         const tabCollapse = document.getElementById('tab-collapse');
@@ -720,6 +748,8 @@ export class HudUI {
   _syncCardTabs() {
     const tabJobs = document.getElementById('tab-jobs');
     const tabShop = document.getElementById('tab-shop');
+    const jobCard = document.getElementById('job-card');
+    if (jobCard) jobCard.classList.toggle('is-collapsed', this.collapsed);
     tabJobs.classList.toggle('active', this.activeTab === 'jobs' && !this.collapsed);
     tabShop.classList.toggle('active', this.activeTab === 'shop' && !this.collapsed);
     this.elJobsBody.style.display = !this.collapsed && this.activeTab === 'jobs' ? 'flex' : 'none';

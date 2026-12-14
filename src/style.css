@@ -1579,7 +1579,12 @@ body.mobile-hud #top-left {
   top: max(8px, env(safe-area-inset-top, 0px));
   left: max(8px, env(safe-area-inset-left, 0px));
   gap: 5px;
-  max-width: 230px;
+  max-width: 240px;
+}
+
+/* Leave exact 40px slot at top-left for host mobile [✕] Exit button when immersive=1 */
+body.mobile-hud.is-immersive #top-left {
+  left: calc(max(8px, env(safe-area-inset-left, 0px)) + 40px);
 }
 
 body.mobile-hud .mini-brand {
@@ -1605,63 +1610,43 @@ body.mobile-hud .veh-btn {
   flex-shrink: 0;
 }
 
-/* On narrow portrait (<= 520px), hide top fleet-bar (thumb pad has ⇄ Next & Mods has all vehicles) so top bar never crowds */
-@media (max-width: 520px) {
-  body.mobile-hud .fleet-bar {
-    display: none;
-  }
-  body.mobile-hud #top-left {
-    max-width: 162px;
-  }
-  body.mobile-hud .util-grid #btn-map {
-    display: none;
-  }
-  body.mobile-hud .util-grid.more-open #btn-map {
-    display: inline-flex;
-  }
-  body.mobile-hud .util-grid .util-btn {
-    padding: 5px 6px;
-    font-size: 0.6rem;
-  }
-  body.mobile-hud #guide-banner {
-    top: calc(max(8px, env(safe-area-inset-top, 0px)) + 56px);
-  }
-  body.mobile-hud #toast-stack {
-    top: calc(max(8px, env(safe-area-inset-top, 0px)) + 104px);
-  }
-}
-
-/* Hide bulky 124px minimap box on mobile (Full Map is 1 tap on Map [M]) */
+/* Hide bulky 124px minimap box on mobile (Full Map is inside ⚙ More) */
 body.mobile-hud #minimap-wrap {
   display: none;
 }
 
-/* Collapse 11 utility buttons into 4 compact pills + More drawer */
+/* Collapse 11 utility buttons into 3 ultra-clean 32px pills: Mods | Cam | ⚙ */
 body.mobile-hud .util-grid {
   display: flex;
   flex-wrap: nowrap;
-  gap: 4px;
+  align-items: center;
+  gap: 5px;
   position: relative;
 }
 body.mobile-hud .util-grid .util-btn {
   display: none;
-  padding: 5px 8px;
-  font-size: 0.64rem;
+  height: 32px;
+  padding: 0 9px;
+  font-size: 0.68rem;
   white-space: nowrap;
+  align-items: center;
+  justify-content: center;
 }
 body.mobile-hud .util-grid #btn-garage,
 body.mobile-hud .util-grid #btn-camera,
-body.mobile-hud .util-grid #btn-map,
 body.mobile-hud .util-grid #btn-more-tools {
   display: inline-flex;
-  align-items: center;
-  justify-content: center;
+}
+body.mobile-hud .util-grid #btn-more-tools {
+  min-width: 32px;
+  padding: 0 8px;
+  font-size: 0.85rem;
 }
 body.mobile-hud .util-grid.more-open {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 5px;
-  background: rgba(244, 242, 234, 0.96);
+  background: rgba(244, 242, 234, 0.97);
   border: 2.5px solid var(--ink);
   border-radius: 9px;
   padding: 7px;
@@ -1671,17 +1656,45 @@ body.mobile-hud .util-grid.more-open {
 }
 body.mobile-hud .util-grid.more-open .util-btn {
   display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  height: 30px;
+  padding: 0 6px;
+  font-size: 0.64rem;
 }
 
-/* Compact top-right Campaign/Cash pill (collapsed by default on mobile!) */
+/* Compact top-right Campaign/Cash pill: single 32px row when collapsed! */
 body.mobile-hud #job-card {
   top: max(8px, env(safe-area-inset-top, 0px));
   right: max(8px, env(safe-area-inset-right, 0px));
   width: auto;
-  min-width: 124px;
+  min-width: 96px;
   max-width: min(268px, calc(100vw - 16px));
+}
+body.mobile-hud #job-card.is-collapsed {
+  border-width: 2.5px;
+  border-radius: 8px;
+  box-shadow: 2px 2px 0 rgba(21, 23, 26, 0.85);
+}
+body.mobile-hud #job-card.is-collapsed .jc-header {
+  display: none;
+}
+body.mobile-hud #job-card.is-collapsed .jc-footer {
+  height: 28px;
+  padding: 0 9px;
+  border-top: 0;
+  background: var(--ink);
+  color: #f8fafc;
+  cursor: pointer;
+  gap: 7px;
+}
+body.mobile-hud #job-card.is-collapsed .jc-earned {
+  color: #4ade80;
+  font-size: 0.78rem;
+}
+body.mobile-hud #job-card.is-collapsed .jc-footer::after {
+  content: '☰';
+  font-size: 0.78rem;
+  color: var(--cat-yellow);
+  font-weight: 900;
 }
 body.mobile-hud .jc-header {
   padding: 5px 7px;
@@ -1702,29 +1715,47 @@ body.mobile-hud .jc-body {
   max-height: 46vh;
 }
 
-/* Compact non-overlapping Mission Banner */
+/* Narrow portrait (<= 520px): hide top fleet-bar (thumb pad has ⇄ Next & Mods has all vehicles) */
+@media (max-width: 520px) {
+  body.mobile-hud .fleet-bar {
+    display: none;
+  }
+  body.mobile-hud #top-left {
+    max-width: 170px;
+  }
+  body.mobile-hud #guide-banner {
+    top: calc(max(8px, env(safe-area-inset-top, 0px)) + 44px);
+  }
+  body.mobile-hud #toast-stack {
+    top: calc(max(8px, env(safe-area-inset-top, 0px)) + 102px);
+  }
+}
+
+/* Compact 2-row non-overlapping Mission Banner */
 body.mobile-hud #guide-banner {
-  top: calc(max(8px, env(safe-area-inset-top, 0px)) + 68px);
+  top: calc(max(8px, env(safe-area-inset-top, 0px)) + 44px);
   bottom: auto;
   left: 50%;
   transform: translateX(-50%);
   width: auto;
-  max-width: calc(100vw - 20px);
-  padding: 4px 10px;
-  background: rgba(21, 23, 26, 0.78);
+  max-width: calc(100vw - 16px);
+  padding: 5px 10px;
+  background: rgba(21, 23, 26, 0.8);
+  border-width: 2px;
 }
 body.mobile-hud .gb-top {
   font-size: 0.62rem;
+  gap: 8px;
 }
 body.mobile-hud .gb-text {
   font-size: 0.68rem;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: calc(100vw - 44px);
+  max-width: calc(100vw - 38px);
 }
 body.mobile-hud .gb-switch-btn {
-  padding: 2px 7px;
+  padding: 2px 8px;
   font-size: 0.62rem;
   margin-top: 3px;
 }
