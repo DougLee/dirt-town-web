@@ -21,10 +21,16 @@ export class HudUI {
     this.activeTab = 'jobs';
     this.collapsed = false;
     this.touchEnabled = false;
+    this.isMobileHud = false;
     this.joyPointerId = null;
     this.fullMapOpen = false;
     this.garageOpen = false;
     this._lastGarageSig = '';
+    this._lastMcStructSig = '';
+    this._mcFrame = 0;
+    this._mcSpeedEl = null;
+    this._mcValEl = null;
+    this._mcBoostEl = null;
     this._fullMapVehicleHits = [];
 
     // 3D-projected floating popups
@@ -68,6 +74,7 @@ export class HudUI {
     this._ensureGarageUI();
     this._bindVirtualJoystick();
     this._detectTouchAutoEnable();
+    this._setupMobileHud();
     this._initHelpContent();
   }
 
@@ -505,6 +512,54 @@ export class HudUI {
     }, { once: true, passive: true });
   }
 
+  _setupMobileHud() {
+    const utilGrid = document.querySelector('.util-grid');
+    if (utilGrid && !document.getElementById('btn-more-tools')) {
+      const moreBtn = document.createElement('button');
+      moreBtn.className = 'util-btn util-more';
+      moreBtn.id = 'btn-more-tools';
+      moreBtn.type = 'button';
+      moreBtn.title = 'More Tools';
+      moreBtn.textContent = '⚙ More';
+      const btnMap = document.getElementById('btn-map');
+      if (btnMap && btnMap.nextSibling) {
+        utilGrid.insertBefore(moreBtn, btnMap.nextSibling);
+      } else {
+        utilGrid.appendChild(moreBtn);
+      }
+      moreBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const open = utilGrid.classList.toggle('more-open');
+        moreBtn.classList.toggle('active-toggle', open);
+        moreBtn.textContent = open ? '✕ Close' : '⚙ More';
+      });
+      utilGrid.addEventListener('click', (e) => {
+        const b = e.target.closest('button');
+        if (b && b.id !== 'btn-more-tools' && utilGrid.classList.contains('more-open')) {
+          utilGrid.classList.remove('more-open');
+          moreBtn.classList.remove('active-toggle');
+          moreBtn.textContent = '⚙ More';
+        }
+      });
+    }
+
+    const syncCompact = (isInit) => {
+      const isCoarse = window.matchMedia?.('(pointer: coarse)').matches || 'ontouchstart' in window;
+      const compact = (isCoarse && window.innerWidth <= 1024) || window.innerWidth <= 820 || window.innerHeight <= 500;
+      this.isMobileHud = compact;
+      document.body.classList.toggle('mobile-hud', compact);
+      if (isInit && compact) {
+        this.collapsed = true;
+        const tabCollapse = document.getElementById('tab-collapse');
+        if (tabCollapse) tabCollapse.textContent = '+';
+        this._syncCardTabs();
+        if (isCoarse) this.setTouchEnabled(true);
+      }
+    };
+    syncCompact(true);
+    window.addEventListener('resize', () => syncCompact(false), { passive: true });
+  }
+
   setTouchEnabled(on) {
     this.touchEnabled = on;
     document.body.classList.toggle('touch-active', on);
@@ -515,7 +570,7 @@ export class HudUI {
   _bindVirtualJoystick() {
     const zone = this.elJoyZone;
     const knob = this.elJoyKnob;
-    const maxR = 44;
+    const maxR = 50;
 
     const updateStick = (clientX, clientY) => {
       const rect = zone.getBoundingClientRect();
@@ -562,7 +617,8 @@ export class HudUI {
   }
 
   renderTouchActions(v) {
-    const sig = `${v.type}:${v.compactorOwned ? 1 : 0}:${v.compactorActive ? 1 : 0}`;
+    const modAtt = v.modConfig?.attachment || 'bucket';
+    const sig = `${v.type}:${v.compactorOwned ? 1 : 0}:${v.compactorActive ? 1 : 0}:${modAtt}`;
     if (this._lastTouchSig === sig) return;
     this._lastTouchSig = sig;
 
@@ -571,23 +627,27 @@ export class HudUI {
       buttons = [
         { label: 'Blade ▲', hold: 'toolUp' },
         { label: 'Blade ▼', hold: 'toolDown', primary: true },
-        { label: 'Auto-Lvl', click: 'autolevel' },
-        v.compactorOwned
+        modAtt === 'jib'
+          ? { label: 'Scoop', hold: 'actionPrimary', primary: true }
+          : { label: 'Auto-Lvl', click: 'autolevel' },
+        modAtt === 'jib'
+          ? { label: 'Dump', hold: 'actionSecondary' }
+          : v.compactorOwned
           ? { label: v.compactorActive ? 'Roller ON' : 'Roller', click: 'compactor', primary: v.compactorActive }
           : { label: 'Gear +', click: 'nextRange' },
         { label: 'Boost', hold: 'boost' },
-        { label: 'Brake', click: 'brake' },
+        { label: '⇄ Next', click: 'cycleVehicle' },
       ];
     } else if (v.type === 'loader') {
       buttons = [
         { label: 'Boom ▲', hold: 'toolUp' },
         { label: 'Boom ▼', hold: 'toolDown' },
-        { label: 'Scoop R', hold: 'actionPrimary', primary: true },
-        { label: 'Dump T', hold: 'actionSecondary', primary: true },
+        { label: 'Scoop', hold: 'actionPrimary', primary: true },
+        { label: 'Dump', hold: 'actionSecondary', primary: true },
         v.compactorOwned
           ? { label: v.compactorActive ? 'Roller ON' : 'Roller', click: 'compactor', primary: v.compactorActive }
           : { label: 'Gear +', click: 'nextRange' },
-        { label: 'Brake', click: 'brake' },
+        { label: '⇄ Next', click: 'cycleVehicle' },
       ];
     } else if (v.type === 'hauler') {
       buttons = [
@@ -596,26 +656,33 @@ export class HudUI {
         { label: 'Boost', hold: 'boost' },
         { label: 'Gear +', click: 'nextRange' },
         { label: 'Brake', click: 'brake' },
-        { label: 'Exit F', click: 'enterExit' },
+        { label: '⇄ Next', click: 'cycleVehicle' },
       ];
     } else if (v.type === 'excavator') {
       buttons = [
         { label: 'Swing ◀', hold: 'turretLeft' },
         { label: 'Swing ▶', hold: 'turretRight' },
-        { label: 'Dig R', hold: 'actionPrimary', primary: true },
-        { label: 'Dump T', hold: 'actionSecondary', primary: true },
+        { label: 'Dig', hold: 'actionPrimary', primary: true },
+        { label: 'Dump', hold: 'actionSecondary', primary: true },
         { label: 'Boom ▲', hold: 'toolUp' },
-        { label: 'Boom ▼', hold: 'toolDown' },
+        { label: '⇄ Next', click: 'cycleVehicle' },
       ];
     } else if (v.type === 'pickup' || v.type === 'dirtbike') {
       buttons = [
         { label: 'Turbo', hold: 'boost', primary: true },
-        { label: 'Brake', click: 'brake' },
-        { label: 'Gear +', click: 'nextRange' },
-        { label: 'Exit F', click: 'enterExit' },
+        modAtt === 'jib'
+          ? { label: 'Scoop', hold: 'actionPrimary', primary: true }
+          : { label: 'Gear +', click: 'nextRange' },
+        modAtt === 'jib'
+          ? { label: 'Dump', hold: 'actionSecondary' }
+          : { label: 'Brake', click: 'brake' },
+        { label: '⇄ Next', click: 'cycleVehicle' },
       ];
     } else {
-      buttons = [{ label: 'Enter F', click: 'enterExit', primary: true }];
+      buttons = [
+        { label: 'Enter', click: 'enterExit', primary: true },
+        { label: '⇄ Next', click: 'cycleVehicle' },
+      ];
     }
 
     this.elTouchActions.innerHTML = '';
@@ -749,11 +816,17 @@ export class HudUI {
       this.elMcHeader.textContent = spacedTitle;
     }
 
+    const modAtt = v.modConfig?.attachment || 'bucket';
+    const structSig = `${v.id}|${v.rangeIndex}|${v.brakeSet ? 1 : 0}|${v.autoLevel ? 1 : 0}|${v.floatMode ? 1 : 0}|${v.compactorOwned ? 1 : 0}|${v.compactorActive ? 1 : 0}|${modAtt}|${v.ranges.length}`;
+
+    this._mcFrame++;
+    const needsRebuild = structSig !== this._lastMcStructSig;
+    if (!needsRebuild && this._mcFrame % 5 !== 0) return;
+
     const speedAbs = Math.abs(v.speed).toFixed(1);
     const maxSpd = v.getMaxSpeed().toFixed(1);
 
     let toolValue = v.toolName;
-    const modAtt = v.modConfig?.attachment;
     const attTag = modAtt && modAtt !== 'bucket' ? ` [${modAtt.toUpperCase()}]` : '';
     if (v.type === 'dozer') {
       const mode = v.compactorActive
@@ -771,6 +844,15 @@ export class HudUI {
     } else if (attTag) {
       toolValue = `${v.toolName}${attTag}`;
     }
+
+    if (!needsRebuild) {
+      if (this._mcSpeedEl) this._mcSpeedEl.textContent = `${speedAbs} / ${maxSpd} m/s`;
+      if (this._mcValEl) this._mcValEl.textContent = toolValue;
+      if (this._mcBoostEl) this._mcBoostEl.style.width = `${Math.round(v.boostEnergy * 100)}%`;
+      return;
+    }
+
+    this._lastMcStructSig = structSig;
 
     const rangeCaps = v.ranges.length > 1
       ? v.ranges
@@ -829,7 +911,7 @@ export class HudUI {
     }
 
     this.elMcBody.innerHTML = `
-      <div class="mc-row">
+      <div class="mc-row mc-row-primary">
         <div class="mc-left">
           <span class="mc-tag">RANGE</span>
           <span class="mc-range-num">${v.rangeIndex + 1}</span>
@@ -837,14 +919,14 @@ export class HudUI {
         </div>
         <div class="mc-right">${rangeCaps}</div>
       </div>
-      <div class="mc-row">
+      <div class="mc-row mc-row-tool">
         <div class="mc-left">
           <span class="mc-tag">TOOL</span>
           <span class="mc-val">${toolValue}</span>
         </div>
         <div class="mc-right"><span class="keycap" data-act="enterExit">F</span> exit</div>
       </div>
-      <div class="mc-row">
+      <div class="mc-row mc-row-turbo">
         <div class="mc-left">
           <span class="mc-tag">TURBO</span>
           <div class="boost-bar"><div class="boost-fill" style="width:${Math.round(v.boostEnergy * 100)}%"></div></div>
@@ -856,6 +938,10 @@ export class HudUI {
       </div>
       ${actionHintHtml}
     `;
+
+    this._mcSpeedEl = this.elMcBody.querySelector('.mc-speed');
+    this._mcValEl = this.elMcBody.querySelector('.mc-val');
+    this._mcBoostEl = this.elMcBody.querySelector('.boost-fill');
 
     this.elMcBody.querySelectorAll('[data-range]').forEach((el) => {
       el.addEventListener('click', () => this.handlers.onSetRange(Number(el.dataset.range)));
@@ -996,7 +1082,9 @@ export class HudUI {
 
   renderMinimap(terrain, fleet, activeVehicle, waypointTarget, collectedRings) {
     this.minimapFrame++;
-    if (this.minimapFrame % 4 !== 0) return;
+    const stepFrames = this.isMobileHud ? 12 : 4;
+    if (this.minimapFrame % stepFrames !== 0) return;
+    if (!this.minimapCanvas || this.minimapCanvas.offsetParent === null) return;
 
     const ctx = this.minimapCtx;
     const w = this.minimapCanvas.width;

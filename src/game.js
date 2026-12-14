@@ -805,6 +805,7 @@ export function bootGame({ autoload = true } = {}) {
       if (act === 'light') activeVehicle.toggleLights();
       else if (act === 'brake') activeVehicle.toggleBrake();
       else if (act === 'enterExit') handleEnterExitKey();
+      else if (act === 'cycleVehicle') cycleVehicle();
       else if (act === 'compactor') toggleCompactorOnActive();
       else if (act === 'nextRange') {
         activeVehicle.setRange((activeVehicle.rangeIndex + 1) % activeVehicle.ranges.length);

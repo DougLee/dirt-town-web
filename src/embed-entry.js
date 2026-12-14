@@ -19,6 +19,7 @@ window.initDirtTownEmbed = function initDirtTownEmbed() {
   const params = new URLSearchParams(window.location.search);
   const isLazyAutoload = params.get('autoload') === '0';
   const isWorkshopMode = params.get('mode') === 'workshop';
+  const isAutoplay = params.get('autoplay') === '1';
 
   const btnPlay = document.getElementById('play-btn');
   const btnCont = document.getElementById('continue-btn');
@@ -109,7 +110,9 @@ window.initDirtTownEmbed = function initDirtTownEmbed() {
   if (btnPlay) btnPlay.addEventListener('click', () => launch(false));
   if (btnCont) btnCont.addEventListener('click', () => launch(true));
 
-  if (isLazyAutoload) {
+  if (isAutoplay) {
+    launch(isWorkshopMode ? false : checkHasSave());
+  } else if (isLazyAutoload) {
     document.body.classList.add('poster-mode');
     window.__DIRT_TOWN__ = {
       isWebGLInitialized: () => false,
