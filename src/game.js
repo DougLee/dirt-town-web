@@ -46,15 +46,17 @@ export function bootGame({ autoload = true } = {}) {
   // ==================== THREE.JS SCENE SETUP ====================
   const container = document.getElementById('game-container');
   const canvas = document.getElementById('game-canvas');
+  const isMobileGpu = Boolean(window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth <= 900);
+  const cpuCores = navigator.hardwareConcurrency || 4;
 
   const renderer = new THREE.WebGLRenderer({
     canvas,
-    antialias: true,
+    antialias: !isMobileGpu,
     powerPreference: 'high-performance',
   });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobileGpu ? (cpuCores <= 4 ? 1.0 : 1.25) : 2));
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = isMobileGpu && cpuCores <= 4 ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
   if ('outputColorSpace' in renderer && THREE.SRGBColorSpace) {
     renderer.outputColorSpace = THREE.SRGBColorSpace;
   } else if (THREE.sRGBEncoding) {
@@ -75,8 +77,9 @@ export function bootGame({ autoload = true } = {}) {
   const sunLight = new THREE.DirectionalLight(0xfff5db, 1.55);
   sunLight.position.set(60, 88, 42);
   sunLight.castShadow = true;
-  sunLight.shadow.mapSize.width = 2048;
-  sunLight.shadow.mapSize.height = 2048;
+  const shadowSize = isMobileGpu ? (cpuCores <= 4 ? 512 : 1024) : 2048;
+  sunLight.shadow.mapSize.width = shadowSize;
+  sunLight.shadow.mapSize.height = shadowSize;
   sunLight.shadow.camera.near = 10;
   sunLight.shadow.camera.far = 260;
   const shadowBounds = 90;
@@ -553,6 +556,10 @@ export function bootGame({ autoload = true } = {}) {
     const urlParams = new URLSearchParams(window.location.search);
     const isWorkshopMode = urlParams.get('mode') === 'workshop';
     const initialModToken = urlParams.get('mod') || '';
+    const reqVehicle = urlParams.get('vehicle') || '';
+    const validReqVehicle = ['dozer', 'loader', 'hauler', 'excavator', 'pickup', 'dirtbike'].includes(reqVehicle)
+      ? reqVehicle
+      : '';
 
     if (loadSave && !isWorkshopMode) {
       const data = loadGameState(terrain, fleet, gameState);
@@ -595,6 +602,32 @@ export function bootGame({ autoload = true } = {}) {
         if (decoded) {
           selectVehicle(decoded.vehicle);
           activeVehicle.applyModConfig(decoded.config);
+        }
+      }
+    }
+
+    if (validReqVehicle && !isWorkshopMode) {
+      const targetVeh = fleet.find((v) => v.id === validReqVehicle);
+      if (targetVeh) {
+        targetVeh.unlocked = true;
+        targetVeh.discovered = true;
+        targetVeh.root.visible = true;
+        if (targetVeh.type === 'pickup') {
+          const distFromYard = Math.hypot(targetVeh.pos.x - LANDMARKS.yard.x, targetVeh.pos.z - LANDMARKS.yard.z);
+          if (distFromYard > 45) {
+            targetVeh.pos.set(LANDMARKS.yard.x + 8, terrain.getHeight(LANDMARKS.yard.x + 8, LANDMARKS.yard.z + 6), LANDMARKS.yard.z + 6);
+            targetVeh.root.position.copy(targetVeh.pos);
+          }
+        }
+        selectVehicle(targetVeh.id);
+        if (validReqVehicle !== 'dozer') {
+          coachStep = -1;
+          ui.updateCoach(-1);
+        }
+        if (validReqVehicle === 'excavator') {
+          ui.toast('Excavator Simulator Ready! Swing cab, dig trenches & load dirt!', 'money');
+        } else if (validReqVehicle === 'dozer') {
+          ui.toast('Bulldozer Sandbox Ready! Lower blade & grade Flower Hill!', 'money');
         }
       }
     }
@@ -1263,11 +1296,16 @@ export function bootGame({ autoload = true } = {}) {
       flushPopupBatches(dt);
       updateOnboardingCoach(dt);
 
-      // Auto-save every 12 seconds
+      // Auto-save every 12 seconds during browser idle time to avoid INP spikes on mobile
       autoSaveTimer += dt;
       if (autoSaveTimer >= 12) {
         autoSaveTimer = 0;
-        saveGameState(terrain, fleet, activeVehicle, gameState);
+        const runIdleSave = () => saveGameState(terrain, fleet, activeVehicle, gameState);
+        if (typeof window.requestIdleCallback === 'function') {
+          window.requestIdleCallback(runIdleSave, { timeout: 2500 });
+        } else {
+          setTimeout(runIdleSave, 60);
+        }
       }
 
       // Emit host telemetry stats every 5 seconds

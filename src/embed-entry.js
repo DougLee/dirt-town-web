@@ -88,22 +88,30 @@ window.initDirtTownEmbed = function initDirtTownEmbed() {
   function launch(loadSave) {
     if (started) return;
     started = true;
-    if (isLazyAutoload && loadingStatus) {
+    if (loadingStatus) {
       loadingStatus.style.display = 'block';
-      if (btnPlay) btnPlay.disabled = true;
-      if (btnCont) btnCont.disabled = true;
+      loadingStatus.textContent = 'Starting 3D Valley...';
     }
-    try {
-      const inst = ensureEngine();
-      if (loadingStatus) loadingStatus.style.display = 'none';
-      inst.startPlay(isWorkshopMode ? false : loadSave);
-      setTimeout(syncLeaderboard, 2500);
-    } catch (err) {
-      started = false;
-      if (btnPlay) btnPlay.disabled = false;
-      if (btnCont) btnCont.disabled = false;
-      if (loadingStatus) loadingStatus.textContent = 'Failed to start WebGL — please refresh.';
-      console.error('Dirt Town launch failed:', err);
+    if (btnPlay) btnPlay.disabled = true;
+    if (btnCont) btnCont.disabled = true;
+    const runBoot = () => {
+      try {
+        const inst = ensureEngine();
+        if (loadingStatus) loadingStatus.style.display = 'none';
+        inst.startPlay(isWorkshopMode ? false : loadSave);
+        setTimeout(syncLeaderboard, 2500);
+      } catch (err) {
+        started = false;
+        if (btnPlay) btnPlay.disabled = false;
+        if (btnCont) btnCont.disabled = false;
+        if (loadingStatus) loadingStatus.textContent = 'Failed to start WebGL — please refresh.';
+        console.error('Dirt Town launch failed:', err);
+      }
+    };
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => setTimeout(runBoot, 0));
+    } else {
+      setTimeout(runBoot, 0);
     }
   }
 
